@@ -104,7 +104,7 @@ def handle_message(event):
                 f"請控制在 100 字以內，精簡扼要又幽默地回應使用者以下這句話：\n{user_msg}"
             )
             response = client.models.generate_content(
-               model='gemini-3.5-flash',
+               model='gemini-3.5-flash-lite',
                contents=prompt
             )
             reply_text = response.text if hasattr(response, 'text') else str(response)
