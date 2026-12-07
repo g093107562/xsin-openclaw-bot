@@ -190,22 +190,50 @@ def _read_ticket(mid):
     return game, period, day, rows
 
 
-def _draw(game, period, day):
-    _, endpoint, key, _, maximum = _games[game]
-    url = 'https://api.taiwanlottery.com/TLCAPIWeB/Lottery/' + endpoint
-    res = requests.get(url, params={'period': period, 'month': '', 'pageNum': 1, 'pageSize': 10}, timeout=(5, 10), allow_redirects=False)
-    if res.status_code != 200:
-        raise ValueError('official result unavailable')
-    rows = res.json()['content'][key]
-    rows = [row for row in rows if str(row.get('period')) == period and str(row.get('lotteryDate', ''))[:10] == day.isoformat()]
-    if len(rows) != 1:
-        raise ValueError('draw not verified')
-    nums = rows[0]['drawNumberSize']
-    main = _balls(nums[:6], 6, maximum)
-    extra = _balls(nums[6:], 1, 8 if game == 'superlotto' else 49)[0]
+def _draw_html(url):
+    res = requests.get(url, headers={'Accept': 'text/html', 'User-Agent': 'LotteryResultCheck/1.0'}, timeout=(4, 8), allow_redirects=False)
+    if res.status_code != 200 or 'text/html' not in res.headers.get('Content-Type', '').lower() or len(res.content) > 4000000:
+        raise ValueError('draw page unavailable')
+    return res.content.decode('utf-8', errors='replace')
+
+
+def _draw_fields(row, tag, cls):
+    pattern = rf'<{tag}\b[^>]*\bclass\s*=\s*["\']{cls}["\'][^>]*>([\s\S]*?)</{tag}\s*>'
+    return [re.sub(r'<[^>]+>', '', x).strip() for x in re.findall(pattern, row, re.I)]
+
+
+def _mirror_draw(game, period, day, source):
+    if source == 'novice':
+        slug = 'super638' if game == 'superlotto' else 'lotto649'
+        url = f'https://lotto.novice.tw/game/{slug}?y={day.year}'
+    else:
+        slug = 'wl' if game == 'superlotto' else 'bl'
+        url = f'https://lottery.com.tw/{slug}?c=list'
+    rows = re.findall(r'<tr\b[^>]*>([\s\S]*?)</tr\s*>', _draw_html(url), re.I)
+    if source == 'novice':
+        matches = [row for row in rows if _draw_fields(row, 'td', 'c-id') == [period]
+                   and _draw_fields(row, 'td', 'dim num c-date') == [day.isoformat()]]
+        main_cls, extra_cls = 'ball xs', 'ball xs special'
+    else:
+        roc_day = f'{day.year - 1911}/{day.month}/{day.day}'
+        matches = [row for row in rows if _draw_fields(row, 'div', 'balls_id') == [period]
+                   and _draw_fields(row, 'div', 'date') == [roc_day]]
+        main_cls, extra_cls = 'button_yellowball_list', 'button_redball_list'
+    if len(matches) != 1:
+        raise ValueError('draw period/date not unique')
+    main = _balls(_draw_fields(matches[0], 'span', main_cls), 6, _games[game][4])
+    extra = _balls(_draw_fields(matches[0], 'span', extra_cls), 1, 8 if game == 'superlotto' else 49)[0]
     if game == 'lotto649' and extra in main:
         raise ValueError('duplicate extra')
-    return main, extra
+    return sorted(main), extra
+
+
+def _draw(game, period, day):
+    a = _mirror_draw(game, period, day, 'novice')
+    b = _mirror_draw(game, period, day, 'lottery')
+    if a != b:
+        raise ValueError('published draw sources disagree')
+    return a
 
 
 def _ticket_result(mid):
@@ -218,10 +246,10 @@ def _ticket_result(mid):
     try:
         main, extra = _draw(game, period, day)
     except Exception:
-        app.logger.warning('Official lottery result unavailable or invalid')
-        return f'🦞 {name}第 {period} 期（{day}）查不到可核對的官方獎號，可能尚未公布，或期別／日期沒有讀準。這不代表沒中！可以稍後再試，或到台彩官網查詢：{link}'
+        app.logger.warning('Lottery draw sources unavailable, invalid, or disagree')
+        return f'🦞 {name}第 {period} 期（{day}）查不到兩個來源一致的開獎號碼，可能尚未公布，或期別／日期沒有讀準。這不代表沒中！可以稍後再試，或到台彩官網查詢：{link}'
     extra_label = '第二區' if game == 'superlotto' else '特別號'
-    lines = [f'🦞 {name}第 {period} 期｜{day}', f'官方獎號：{_fmt(main)}｜{extra_label} {extra:02d}']
+    lines = [f'🦞 {name}第 {period} 期｜{day}', f'開獎號碼（兩站核對）：{_fmt(main)}｜{extra_label} {extra:02d}']
     won = False
     for i, (bet, second) in enumerate(bets, 1):
         hits = sorted(set(bet) & set(main))
@@ -236,7 +264,7 @@ def _ticket_result(mid):
         else:
             lines.append('本注未中例行獎項')
     lines.append('🎊 請保留正本，在兌獎期限內親自到彩券行或台彩指定兌獎處所，龍蝦不能代領！' if won else '🦞 這次沒對中例行獎項，龍蝦送妳一個大抱抱！')
-    lines.append('以台彩公告與驗票為準；不含加碼活動。' + link)
+    lines.append('資料來源：樂透初心者、樂透開獎資訊。以台彩公告與驗票為準；不含加碼活動。' + link)
     return '\n'.join(lines)
 
 
