@@ -119,3 +119,17 @@ def handle_message(event):
 if __name__ == "__main__":
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port)
+
+@app.get('/test-gemini')
+def test_gemini():
+    if client is None:
+        return 'Gemini client is not configured', 503
+    try:
+        result = client.models.generate_content(
+            model='gemini-3.5-flash-lite', contents='請只回覆OK'
+        )
+        return result.text or 'Gemini returned no text'
+    except Exception as exc:
+        if 'User location is not supported for the API use' in str(exc):
+            return '400 FAILED_PRECONDITION: User location is not supported for the API use', 502
+        return 'Gemini request failed', 502
