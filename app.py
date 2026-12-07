@@ -116,78 +116,11 @@ def handle_message(event):
         TextSendMessage(text=reply_text)
     )
 
+@app.get("/")
+def home():
+    return "OK", 200
+
+
 if __name__ == "__main__":
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port)
-
-@app.get('/test-gemini')
-def test_gemini():
-    if client is None:
-        return 'Gemini client is not configured', 503
-    try:
-        result = client.models.generate_content(
-            model='gemini-3.5-flash-lite', contents='請只回覆OK'
-        )
-        return result.text or 'Gemini returned no text'
-    except Exception as exc:
-        if 'User location is not supported for the API use' in str(exc):
-            return '400 FAILED_PRECONDITION: User location is not supported for the API use', 502
-        return 'Gemini request failed', 502
-
-# Temporary Oregon-only LINE webhook migration.
-import hashlib
-import hmac
-import threading
-import time
-
-_webhook_switch_lock = threading.Lock()
-_webhook_switch_result = {}
-
-
-def _run_webhook_switch():
-    target = 'https://xsin-openclaw-bot-us.onrender.com/callback'
-    old = 'https://xsin-openclaw-bot.onrender.com/callback'
-    base = 'https://api.line.me/v2/bot/channel/webhook/'
-    result = {}
-    try:
-        token = os.environ['LINE_CHANNEL_ACCESS_TOKEN']
-        headers = {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}
-
-        def call(label, method, path, payload=None):
-            response = requests.request(method, base + path, headers=headers,
-                                        json=payload, timeout=20, allow_redirects=False)
-            result[label] = {'status': response.status_code,
-                             'body': response.text.replace(token, '[redacted]')[:4000]}
-            return response
-
-        before = call('before', 'GET', 'endpoint')
-        if before.status_code != 200 or before.json().get('endpoint') not in (old, target):
-            return
-        if before.json().get('endpoint') == old:
-            call('put', 'PUT', 'endpoint', {'endpoint': target})
-        after = call('after', 'GET', 'endpoint')
-        if after.status_code == 200 and after.json().get('endpoint') == target:
-            call('test', 'POST', 'test', {})
-    except (requests.RequestException, KeyError, ValueError) as exc:
-        result['error'] = type(exc).__name__
-    finally:
-        with _webhook_switch_lock:
-            _webhook_switch_result.update(result, state='done')
-
-
-@app.post('/set-webhook')
-def set_webhook():
-    if (os.environ.get('RENDER_SERVICE_NAME') != 'xsin-openclaw-bot-us'
-            or time.time() > 1796653180):
-        abort(404)
-    supplied = request.headers.get('X-Webhook-Migration-Key', '')
-    if not hmac.compare_digest(hashlib.sha256(supplied.encode()).hexdigest(),
-                               '610b0f9d188286b259e1a75307315486c4e0a5939b38354412b256b2b3003a0f'):
-        abort(404)
-    with _webhook_switch_lock:
-        if not _webhook_switch_result:
-            if request.args.get('run') != '1':
-                return {'state': 'ready'}
-            _webhook_switch_result['state'] = 'running'
-            threading.Thread(target=_run_webhook_switch, daemon=True).start()
-        return dict(_webhook_switch_result)
