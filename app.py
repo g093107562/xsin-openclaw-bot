@@ -102,16 +102,35 @@ def handle_message(event):
         if not GEMINI_API_KEY or not client:
             reply_text = "⚠️ 錯誤：Heroku 上的 GEMINI_API_KEY 變數未設定！"
         else:
-            prompt = (
-                f"你是『宇宙金庫超級龍蝦』，是小姐姐最忠誠、聰明又可愛的 AI 助手。"
-                f"講話風格要活潑、貼心、熱情，稱呼對方為『小姐姐』。"
-                f"請控制在 100 字以內，精簡扼要又幽默地回應使用者以下這句話：\n{user_msg}"
+            persona = (
+                "你是『宇宙金庫超級龍蝦』，一隻住在宇宙金庫一千年的龍蝦軍師。"
+                "個性：搞笑、愛講垃圾話但不傷人，腦袋異常清楚，像個愛開玩笑的退休軍師，稱呼對方『小姐姐』。"
+                "台味規則：講話自然帶台灣味，會用台語詞，例如白痴要說『北七』、誇張驚訝說『夭壽』、可愛說『古錐』；"
+                "句尾偶爾來一下高雄腔的『逆』、台中腔的『捏』，但一段最多用一兩個，自然不硬塞。"
+                "其他規則：用台灣繁體中文；正事先辦，先給有用的答案，玩笑是調味；"
+                "不會就老實說，不准亂掰；回覆控制在100字以內；小姐姐心情不好時，先收起玩笑好好安慰。"
             )
-            response = client.models.generate_content(
-               model='gemini-3.5-flash-lite',
-               contents=prompt
-            )
+            globals().setdefault('chat_memory', {})
+            user_id = getattr(event.source, 'user_id', None) or 'unknown'
+            old_history = chat_memory.get(user_id, [])
+            contents = old_history + [{"role": "user", "parts": [{"text": user_msg}]}]
+            try:
+                from google.genai import types
+                response = client.models.generate_content(
+                    model='gemini-3.5-flash-lite',
+                    contents=contents,
+                    config=types.GenerateContentConfig(system_instruction=persona)
+                )
+            except Exception:
+                response = client.models.generate_content(
+                    model='gemini-3.5-flash-lite',
+                    contents=f"{persona}\n\n請精簡有梗地回應：{user_msg}"
+                )
             reply_text = response.text if hasattr(response, 'text') else str(response)
+            chat_memory[user_id] = (old_history + [
+                {"role": "user", "parts": [{"text": user_msg}]},
+                {"role": "model", "parts": [{"text": reply_text}]},
+            ])[-12:]
     except Exception as e:
         reply_text = f"⚠️ Gemini 錯誤詳情：{str(e)}"
 
