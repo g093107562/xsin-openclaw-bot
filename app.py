@@ -73,7 +73,7 @@ def handle_message(event):
             sets_text += f"第 {i} 組：第一區 {sec1} ｜ 第二區 [{sec2}]\n"
         
         reply_text = (
-            "🤖【AI 威力彩 5 組精選推薦】\n"
+            "🤖【威力彩 5 組隨機選號】\n"
             "───────────────────\n"
             f"{sets_text}\n"
             "💡 祝小姐姐期期中大獎、直接抱走億萬頭獎！💰"
@@ -86,13 +86,10 @@ def handle_message(event):
         sets_text = ""
         for i in range(1, 6):
             nums = sorted(random.sample(range(1, 50), 6))
-            special = random.randint(1, 49)
-            while special in nums:
-                special = random.randint(1, 49)
-            sets_text += f"第 {i} 組：{nums} ｜ 特別號 [{special}]\n"
+            sets_text += f"第 {i} 組：{nums}\n"
         
         reply_text = (
-            "🤖【AI 大樂透 5 組精選推薦】\n"
+            "🤖【大樂透 5 組隨機選號】\n"
             "───────────────────\n"
             f"{sets_text}\n"
             "💡 祝小姐姐財源滾滾、把頭獎通通抱回家！💎💰"
